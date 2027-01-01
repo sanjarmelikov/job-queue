@@ -9,7 +9,7 @@ A durable job queue in Python on PostgreSQL, with at-least-once delivery. Worker
 | `FOR UPDATE SKIP LOCKED` claims, leases with heartbeats, backoff with jitter, dead letters; **at-least-once across 8 concurrent workers** | [Design](#design), `jobqueue/worker.py` |
 | **Fault injection: 0 of 10,000 jobs lost** across 66 crashes (SIGKILLs + crashes between commit and ack); **54 duplicates absorbed** by idempotency keys | [Fault injection](#fault-injection-0-of-10000-jobs-lost), `results/fault_injection.jsonl` |
 | Apple M2, commit `12527d4`: **24K jobs/s** drain; **p95 enqueue-to-start under 4 ms at 5,000 jobs/s**; batched acks **+43%** | [Throughput](#throughput), `results/load_test.jsonl` |
-| Ack cost no longer grows with the backlog: **3.2× faster** draining 100,000 jobs (4,914 → 15,768 jobs/s, same machine) | [Acks that scanned the backlog](#acks-that-scanned-the-backlog) |
+| Ack cost no longer grows with the backlog: **about 3× faster** draining 100,000 jobs (4,914 → 14,581 jobs/s, same machine) | [Acks that scanned the backlog](#acks-that-scanned-the-backlog) |
 
 ```python
 from jobqueue import Queue, Worker
@@ -85,6 +85,8 @@ The fix was to drop that redundant filter (`locked_by` is only set while a job r
 |---:|---:|---:|---:|
 | 20,000 jobs | 7,128 jobs/s | 18,164 jobs/s | 2.5× |
 | 100,000 jobs | 4,914 jobs/s | 15,768 jobs/s | **3.2×** |
+
+"After" also includes asynchronous commit for bookkeeping. With `--sync-commit`, the 100,000-job drain runs at 14,581 jobs/s, so the ack fix accounts for about 3.0× of the 3.2×.
 
 What each design choice is worth on that machine, after the fix:
 
