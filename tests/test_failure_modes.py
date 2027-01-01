@@ -199,21 +199,28 @@ def test_init_db_upgrades_a_database_created_by_the_old_schema(dsn):
 
 # ---- performance traps ----
 
-def test_ack_looks_jobs_up_by_id_even_with_stale_statistics(dsn):
-    # A backlog that just arrived, before Postgres has refreshed its statistics, used to make
-    # every ack scan the whole backlog through the jobs_claimable index.
-    from jobqueue.worker import ACK_MANY_SQL
-
+def test_ack_cost_does_not_grow_with_the_backlog(dsn):
+    # Postgres caches the plan of a repeated statement. An ack planned while the table was
+    # small used to walk the jobs_claimable index, and kept doing so after a backlog arrived:
+    # every ack then read the whole backlog to find its own few jobs.
     q = Queue(dsn)
     with psycopg.connect(dsn, autocommit=True) as conn:
-        conn.execute("ALTER TABLE jobs SET (autovacuum_enabled = false)")
-        conn.execute("VACUUM ANALYZE jobs")  # statistics say: empty table
-        q.enqueue_many([{}] * 20_000)
-        w = Worker(dsn, noop, batch=10)
-        jobs = w.claim()
-        plan = conn.execute(
-            "EXPLAIN (ANALYZE, FORMAT JSON) " + ACK_MANY_SQL,
-            {"ids": [j.id for j in jobs], "attempts": [j.attempts for j in jobs], "worker": w.name},
+        conn.execute("ALTER TABLE jobs SET (autovacuum_enabled = false)")  # keep the cached plan
+    q.enqueue_many([{}] * 1000)
+    w = Worker(dsn, noop, batch=10)
+    for _ in range(20):  # enough repeats for the plan to be cached
+        w.process_batch(w.claim())
+    q.enqueue_many([{}] * 20_000)
+    jobs = w.claim()
+
+    def rows_read():
+        return w.conn.execute(
+            "SELECT seq_tup_read + idx_tup_fetch FROM pg_stat_xact_user_tables WHERE relname = 'jobs'"
         ).fetchone()[0]
-        w.close()
-    assert "jobs_pkey" in str(plan) and "jobs_claimable" not in str(plan)
+
+    with w.conn.transaction():
+        before = rows_read()
+        w.process_batch(jobs)
+        read = rows_read() - before
+    w.close()
+    assert read < 100

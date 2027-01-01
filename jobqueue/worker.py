@@ -72,8 +72,8 @@ CLAIM_SQL_BLOCKING = CLAIM_SQL.replace("FOR UPDATE SKIP LOCKED", "FOR UPDATE")
 #
 # locked_by is only set while a job is running, so there's no need to also check
 # status = 'running', and doing so is a trap: it lets Postgres use the jobs_claimable
-# index, which it prefers when its statistics are stale (a backlog that just arrived).
-# It then reads the *whole backlog* to find these few rows, instead of looking up ids.
+# index, which looks cheapest while the table is small. Postgres caches that plan, and
+# once a backlog arrives every ack reads the *whole backlog* instead of looking up ids.
 ACK_SQL = """
 UPDATE jobs SET status = 'done', finished_at = now(), locked_by = NULL
 WHERE id = %(id)s AND locked_by = %(worker)s AND attempts = %(attempts)s
@@ -192,6 +192,9 @@ class Worker:
 
     def _connect_bookkeeping(self, **kwargs: Any) -> psycopg.Connection:
         conn = connect(self.dsn, **kwargs)
+        # Everything here touches a handful of rows by index. Without this, a plan cached
+        # while the table was nearly empty ("just read it all") could outlive that moment.
+        conn.execute("SET enable_seqscan TO off")
         if not self.sync_commit:
             conn.execute("SET synchronous_commit TO off")
         return conn
