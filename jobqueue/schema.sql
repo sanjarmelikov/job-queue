@@ -18,13 +18,18 @@ CREATE TABLE IF NOT EXISTS jobs (
     -- running: when the lease expires and another worker may take over
     run_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     locked_by        TEXT,
-    -- Enqueue-side dedupe: the same key enqueued twice creates one job.
-    idempotency_key  TEXT UNIQUE,
+    idempotency_key  TEXT,
     last_error       TEXT,
     enqueued_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     first_started_at TIMESTAMPTZ,
     finished_at      TIMESTAMPTZ
 );
+
+-- Enqueue-side dedupe: the same key enqueued twice in one queue creates one job.
+-- Per queue, so "order-42" can have both an email job and an invoice job. (The
+-- first version's key was unique across all queues; the ALTER upgrades it.)
+ALTER TABLE jobs DROP CONSTRAINT IF EXISTS jobs_idempotency_key_key;
+CREATE UNIQUE INDEX IF NOT EXISTS jobs_idempotency ON jobs (queue, idempotency_key);
 
 -- The claim query only ever looks at unfinished jobs, ordered by run_at. A
 -- partial index keeps it small and fast no matter how many done jobs pile up.
