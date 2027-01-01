@@ -109,7 +109,7 @@ These predate heartbeats and the fix above, and have not been re-run on the M2 s
 | Batched acks, plain `FOR UPDATE` (no SKIP LOCKED) | 6,996 · 6,074 · 43,400 | 6,996 |
 | **Batched acks, `FOR UPDATE SKIP LOCKED`** | 23,685 · 24,276 · 24,253 | **24,253 (3.5×)** |
 
-- **Lock contention:** without `SKIP LOCKED`, workers queue behind each other's row locks on the same head-of-queue jobs. With it, they each take different rows. The plain `FOR UPDATE` variant is also unstable (one run at 43K/s, the others 6–7K/s), which is why medians are reported. **The 3.5× did not reproduce** on the Linux machine, where the gain was 17% both before and after the ack fix. Treat it as specific to those runs.
+- **Lock contention:** without `SKIP LOCKED`, workers queue behind each other's row locks on the same head-of-queue jobs. With it, they each take different rows. The plain `FOR UPDATE` variant is also unstable (one run at 43K/s, the others 6–7K/s), which is why medians are reported. **The 3.5× did not reproduce** on the Linux machine, where the gain was 16% before the ack fix and 17% after it. Treat it as specific to those runs.
 - **Batched acks:** with per-job acks, every job's acknowledgement was its own transaction and WAL flush. One `UPDATE` per batch removed most of those round trips. Tradeoff: if a worker dies mid-batch, the batch's finished-but-unacked jobs are re-delivered (absorbed by idempotency).
 
 ### Latency under steady load
