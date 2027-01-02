@@ -34,6 +34,8 @@ def main(argv: list[str] | None = None) -> None:
     w.add_argument("--poll-interval", type=float, default=1.0)
     w.add_argument("--no-skip-locked", action="store_true", help="benchmark: plain FOR UPDATE claims")
     w.add_argument("--ack-each", action="store_true", help="ack every job separately instead of per batch")
+    w.add_argument("--sync-commit", action="store_true",
+                   help="wait for the disk on claims, heartbeats and acks too (slower; not needed to avoid losing jobs)")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
@@ -49,6 +51,7 @@ def main(argv: list[str] | None = None) -> None:
         poll_interval=args.poll_interval,
         skip_locked=not args.no_skip_locked,
         ack_batch=not args.ack_each,
+        sync_commit=args.sync_commit,
     )
 
 
